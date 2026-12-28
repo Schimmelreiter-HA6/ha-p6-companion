@@ -145,6 +145,7 @@ def setup_model_platform(
 
     @callback
     def on_new(uid: str) -> None:
+        known.discard(uid)  # a model that came back has its former uid, its entities were removed
         add_models([uid])
 
     add_models(list(coordinator.models))

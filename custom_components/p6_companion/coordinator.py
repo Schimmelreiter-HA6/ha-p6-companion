@@ -68,6 +68,7 @@ from .fetch import ChallengeError, Fetcher
 from .mapping import Mappings, outdated_user_files
 from .render import TABUS
 from .schema import CATEGORY_ORDER, FIELDS, SIXPROFIS_CATALOG, ListingItem, Profile, category_rank, norm_value
+from .sites import sixprofis
 from .sites.kaufmich import Kaufmich
 from .sites.erobella import Erobella
 from .sites.eronity import Eronity
@@ -81,6 +82,8 @@ STORAGE_VERSION = 1
 PROFIL_STAND = 2  # raise when the profile parsers learn something that all stored profiles should get
 PROFILE_TICK = timedelta(seconds=60)
 PROFILES_PER_TICK = 12
+MERKFRIST = timedelta(days=14)  # a model coming back within this time is not new
+PROFIL_WEG_PAUSE = timedelta(days=1)  # still in the results, but its profile is gone: next try after this time
 
 
 def _haversine(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -197,6 +200,8 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
         self.db.setdefault("searches", {})
         self.db.setdefault("geo", {})
         self.db.setdefault("excluded", {})  # "site:id" -> time (other gender)
+        # 2.15: "site:id" -> {"uid", "url", "first_seen", "weg"[, "profil_weg"]} of models no longer listed
+        self.db.setdefault("gemerkt", {})
         self.db.setdefault("katalog", {"felder": {}, "vorlieben": {}})
         self.db.setdefault("secret", secrets.token_hex(16))
         self.db.setdefault("cookies", {})  # site -> login cookies (values never logged or shown)
@@ -215,6 +220,7 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
         self.search_state = self.db["searches"]
         self._remap_unmapped()  # stored profiles follow the current mapping files
         self._relink_manual()
+        self._remember_kept()
         self._unsub_tick = async_track_time_interval(self.hass, self._profile_tick, PROFILE_TICK)
         self._schedule_purge(60)
 
@@ -398,6 +404,7 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
                 last_try=now.isoformat(), complete=complete, baseline_done=True,
             )
 
+        await self._still_in_house(searches, seen_by, failed, now)
         self._apply_listing_changes(searches, seen_by, failed, now)
         self._lifecycle(now)
         self._refresh_selection()
@@ -422,6 +429,9 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
         for it in items:
             key = f"{site}:{it.site_id}"
             uid = self.db["index"].get(key)
+            if uid is not None and uid not in self.models:
+                self.db["index"].pop(key)  # left behind by a removed model: must not bypass "excluded"
+                uid = None
             if uid is None and (key in self.db["excluded"] or not self._gender_ok(it.extra.get("geschlecht"))):
                 self.db["excluded"].setdefault(key, now.isoformat())
                 continue
@@ -431,16 +441,31 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
                 "distanz": it.distanz, "ort": it.ort, "zeitraum": it.zeitraum, "haus": it.haus,
                 "anwesend": it.extra.get("anwesend"),
             }
-            if uid is None or uid not in self.models:
-                uid = f"M{self.db['next_uid']:04d}"
-                self.db["next_uid"] += 1
+            back = None
+            if uid is None:
+                back = self.db["gemerkt"].get(key)
+                if back and back["url"] != it.url:
+                    back = None  # the site has given the number to someone else
+                if back and back.get("profil_weg") and (now - (_ts(back["weg"]) or now)) < PROFIL_WEG_PAUSE:
+                    continue  # still in the results although its profile is gone
+                self.db["gemerkt"].pop(key, None)
+                if back and back["uid"] in self.models:  # marked model, kept all the time: linked again
+                    uid = back["uid"]
+                    self.db["index"][key] = uid
+                    self.models[uid].update(site_id=it.site_id, next_profile_at=now.isoformat())
+            if uid is None:
+                if back:
+                    uid = back["uid"]
+                else:
+                    uid = f"M{self.db['next_uid']:04d}"
+                    self.db["next_uid"] += 1
                 self.db["index"][key] = uid
                 self.models[uid] = {
                     "uid": uid, "site": site, "site_id": it.site_id, "site_key": it.extra.get("username"),
-                    "url": it.url, "name": it.name, "first_seen": now.isoformat(),
+                    "url": it.url, "name": it.name, "first_seen": back["first_seen"] if back else now.isoformat(),
                     "listed": True, "unlisted_since": None, "searches": {},
                     "listing": {}, "profile": None, "profile_at": None, "profile_count": 0,
-                    "next_profile_at": now.isoformat(), "announce": announce,
+                    "next_profile_at": now.isoformat(), "announce": announce and not back,
                     "interessant": False, "besucht": False, "besucht_am": None,
                 }
                 async_dispatcher_send(self.hass, SIGNAL_NEW_MODEL.format(self.config_entry.entry_id), uid)
@@ -460,6 +485,31 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
             ids.add(uid)
         return ids
 
+    async def _still_in_house(
+        self, searches: dict[str, Any], seen_by: dict[str, set[str]], failed: set[str], now: datetime
+    ) -> None:
+        """2.15: the 6profis search shows only a few models per house and changes them all the time. A model missing
+        there counts as gone only when the page of its house does not have it any more either."""
+        pages: dict[str, set[str] | None] = {}
+        for sub_id, ids in seen_by.items():
+            sub = searches[sub_id]
+            if sub_id in failed or sub.data[CONF_SITE] != "6profis" or sixprofis.is_club_url(sub.data[CONF_URL]):
+                continue
+            for uid, rec in list(self.models.items()):
+                if not rec.get("listed") or sub_id not in rec["searches"] or uid in ids:
+                    continue
+                url = (rec.get("profile") or {}).get("haus_url")
+                if not url or not sixprofis.is_club_url(url):
+                    continue
+                if url not in pages:
+                    pages[url] = await self.sites["6profis"].house_ids(url)
+                on_page = pages[url]
+                if on_page is None:  # not readable: nobody of this house is removed in this run
+                    ids.add(uid)
+                elif str(rec.get("site_id")) in on_page:
+                    ids.add(uid)
+                    rec["last_seen"] = now.isoformat()
+
     @callback
     def _apply_listing_changes(
         self, searches: dict[str, Any], seen_by: dict[str, set[str]], failed: set[str], now: datetime
@@ -476,7 +526,7 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
                 self._unlist(rec, now)
 
     @callback
-    def _unlist(self, rec: dict[str, Any], now: datetime) -> None:
+    def _unlist(self, rec: dict[str, Any], now: datetime, profil_weg: bool = False) -> None:
         self.invalidate(rec["uid"])
         rec["listed"] = False
         rec["unlisted_since"] = now.isoformat()
@@ -485,6 +535,10 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
         key = f"{rec['site']}:{rec.get('site_id')}"
         if self.db["index"].get(key) == rec["uid"]:
             self.db["index"].pop(key)
+            self.db["gemerkt"][key] = {
+                "uid": rec["uid"], "url": rec["url"], "first_seen": rec["first_seen"], "weg": now.isoformat(),
+                **({"profil_weg": True} if profil_weg else {}),
+            }
         rec["site_id"] = None  # numbers may be re-used by the site
 
     def _gender_ok(self, value: Any) -> bool:
@@ -551,6 +605,9 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
         old = (now - timedelta(days=30)).isoformat()
         for key in [k for k, t in self.db["excluded"].items() if t < old]:
             self.db["excluded"].pop(key)
+        for key, back in list(self.db["gemerkt"].items()):
+            if back["uid"] not in self.models and now - (_ts(back["weg"]) or now) > MERKFRIST:
+                self.db["gemerkt"].pop(key)
         for uid, rec in list(self.models.items()):
             if dauerhaft(rec) or rec.get("gleich_wie"):
                 continue  # marked or commented models are kept permanently (and joined by hand)
@@ -580,12 +637,28 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
             return getter((DOMAIN, uid), self.config_entry.entry_id)
         return reg.async_get_device(identifiers={(DOMAIN, uid)})
 
+    def _remember_kept(self) -> None:
+        """2.15: marked models unlisted by an older version are linked again when they come back."""
+        for uid, rec in self.models.items():
+            if rec.get("listed") or rec.get("manual") or rec.get("site_id") or not rec.get("url"):
+                continue
+            site, sid, _ = site_of(rec["url"])
+            key = f"{site}:{sid}"
+            if site == rec.get("site") and sid and key not in self.db["index"] and key not in self.db["gemerkt"]:
+                self.db["gemerkt"][key] = {
+                    "uid": uid, "url": rec["url"], "first_seen": rec["first_seen"],
+                    "weg": rec.get("unlisted_since") or rec["first_seen"],
+                }
+
     @callback
     def _remove_model(self, uid: str) -> None:
         rec = self.models.pop(uid, None)
         self._cache.pop(uid, None)
         if rec is None:
             return
+        key = f"{rec['site']}:{rec.get('site_id')}"
+        if self.db["index"].get(key) == uid:
+            self.db["index"].pop(key)
         reg = dr.async_get(self.hass)
         device = self._device(reg, uid)
         if device:
@@ -716,7 +789,7 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
                 rec["next_profile_at"] = (now + timedelta(days=1)).isoformat()
                 return
             _LOGGER.debug("Profil %s nicht mehr vorhanden", rec["uid"])
-            self._unlist(rec, now)
+            self._unlist(rec, now, profil_weg=True)
             return
         if not self._gender_ok(prof.sedcard.get("geschlecht")):
             _LOGGER.debug("Model %s hat Geschlecht %s – verworfen", rec["uid"], prof.sedcard.get("geschlecht"))
@@ -951,6 +1024,7 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
             if key:
                 self.db["index"][key] = uid
                 self.db["excluded"].pop(key, None)
+                self.db["gemerkt"].pop(key, None)
             self.models[uid] = {
                 "uid": uid, "site": site, "site_id": site_id, "site_key": site_key, "url": url or None, "name": name,
                 "first_seen": now.isoformat(), "listed": False, "unlisted_since": now.isoformat(), "searches": {},

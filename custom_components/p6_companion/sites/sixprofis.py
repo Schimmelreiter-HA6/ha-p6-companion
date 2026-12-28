@@ -390,6 +390,17 @@ class SixProfis:
             items = [i for i in items if i.distanz is None or i.distanz <= max_km]
         return items, complete
 
+    async def house_ids(self, url: str) -> set[str] | None:
+        """Numbers of all models on the page of a house; None: page not readable."""
+        try:
+            status, html = await self.fetcher.get_page(SITE, url)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("6profis: Hausseite %s nicht abrufbar: %s", url, err)
+            return None
+        if status in (404, 410):
+            return set()  # house gone
+        return {t.site_id for t in parse_tiles(html)} if status < 400 else None
+
     async def _house_listing(self, url: str) -> tuple[list[ListingItem], bool]:
         """House site: tiles from the house page, profile URLs from the 6profis club page."""
         html = await self.fetcher.get_text(SITE, url)

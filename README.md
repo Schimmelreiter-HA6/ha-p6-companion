@@ -36,7 +36,8 @@ eroNity: Das Profilfoto schickt zusätzlich das Userscript, wenn Du das Profil s
 - Dashboard-Karte `custom:p6-companion-card` und Icons `p6:…` (werden von der Integration ausgeliefert, keine Ressource nötig)
 - Telegram-Menü (Befehl einstellbar, Standard `/p6`) mit Listen aus `menue.yaml`
 - optional: Frage nach einem Hausbesuch (Zone verlassen) mit Eintrag in eine Tagebuch-Tabelle (`.ods`)
-- nicht gelistete Models werden nach einer Frist gelöscht, markierte bleiben
+- nicht gelistete Models werden gelöscht, markierte bleiben; wer binnen 14 Tagen zurückkommt, gilt nicht als neu
+- 6profis zeigt je Haus nur einige wechselnde Models: Entfernt wird erst, wer auch auf der Seite des Hauses fehlt
 
 ### Installation
 
