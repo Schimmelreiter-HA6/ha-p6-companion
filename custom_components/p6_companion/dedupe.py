@@ -45,14 +45,16 @@ def file_key(url: str) -> str:
 def site_images(rec: dict[str, Any]) -> list[str]:
     prof = rec.get("profile") or {}
     imgs = [str(x.get("url") if isinstance(x, dict) else x) for x in (prof.get("bilder") or [])]
-    if not imgs and (rec.get("listing") or {}).get("bild"):
-        imgs = [str(rec["listing"]["bild"])]
+    vorschau = str((rec.get("listing") or {}).get("bild") or "")
+    if not imgs and vorschau:
+        imgs = [vorschau]
     # 2.11: pictures that dropped out of the ad are kept (after the current ones)
     # 2.12.3: an old address of a current picture (other query, e.g. eroNity "?valid=") is no picture of its own
     keys = {file_key(u) for u in imgs} - {""}
     bare = {re.sub(r"[?#].*$", "", str(u)) for u in imgs}
     return [u for u in imgs if u] + [str(u) for u in (rec.get("bilder_alt") or [])
-                                     if u and u not in imgs and re.sub(r"[?#].*$", "", str(u)) not in bare
+                                     if u and u not in imgs and u != vorschau  # 2.17.1: preview of the result list
+                                     and re.sub(r"[?#].*$", "", str(u)) not in bare
                                      and (not file_key(u) or file_key(u) not in keys)]
 
 

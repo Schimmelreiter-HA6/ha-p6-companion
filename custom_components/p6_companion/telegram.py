@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from . import ranking
 from .const import CONF_MAX_KM, DEFAULT_MAX_KM, OPT_NEU_ALTER, OPT_NEU_ENTRY, OPT_NEU_KM, OPT_TG_CHAT, OPT_TG_ENTRY
+from .coordinator import bild_info
 from .haus import P as HAUS, HausDialog
 from .render import SITE_NAMES, display_vorlieben, km_text, kontakt_text, tabu_kat, u_html, visible_sedcard
 
@@ -36,6 +37,10 @@ NEU_WARTEN = 180  # seconds after the last new model: pictures are compared firs
 NEU_PAUSE = 8.0  # seconds between two new models
 NEU_WIEDER = 600  # seconds until the next try when Telegram does not answer
 NEU_VERSUCHE = 5
+
+FOTO_FORMATE = ("JPEG", "PNG", "WEBP")
+FOTO_MAX = 10_000_000  # bytes, limit of Telegram
+VORSCHAU = 400  # pixels: smaller pictures are only sent when there is nothing better
 
 LISTS = ("merkliste", "besucht")
 TOP = 5  # models per list of menue.yaml (its "anzahl")
@@ -425,8 +430,7 @@ class Menue:
         """
         main, vor, link = self.sedcard_parts(view, match, cond)
         keys = self._model_keys(view["uid"])
-        base = self._base_url()
-        photos = [base + url for url in view.get("bilder") or []]
+        photos = await self._fotos(view)
         uid = view["uid"]
         if not photos:
             await self._send_lang(_join(main, vor, link), keys, uid)
@@ -435,29 +439,71 @@ class Menue:
         if _visible(caption) > CAPTION_MAX:
             caption, dropped = _fit(main, link)
             rest = _join([main[0], *dropped], vor, "")
+        gesendet = 0
         try:
-            if len(photos) == 1:
-                res = await self._call("send_photo", {
-                    "chat_id": self.chat, "url": photos[0], "verify_ssl": False, "caption": caption,
-                    "parse_mode": "html", "disable_notification": True, **({} if rest or not keys else {"inline_keyboard": keys})},
-                    True)
-                self._merken(_ids(res), uid)
-            else:
-                for i, album in enumerate(_chunks(photos)):
-                    media = [{"media_type": "photo", "url": u, "verify_ssl": False} for u in album]
-                    if i == 0:
-                        media[0]["caption"] = caption
-                    res = await self._call("send_media_group", {"chat_id": self.chat, "disable_notification": True,
-                                                                "parse_mode": "html", "media": media}, True)
-                    self._merken(_ids(res), uid)
+            for i, album in enumerate(_chunks(photos)):
+                await self._album(album, caption if i == 0 else None, None if rest or len(photos) > 1 else keys, uid)
+                gesendet += 1
         except Exception as err:  # noqa: BLE001 - the sedcard still comes, as text
             _LOGGER.warning("Bilder von %s nicht gesendet: %s", view["uid"], err)
+        if not gesendet:
             await self._send_lang(_join(main, vor, link), keys, uid)
             return
         if rest is not None:
             await self._send_lang(rest, keys, uid)
         elif len(photos) > 1 and keys:
             await self._send(main[0], keys, uid)
+
+    async def _fotos(self, view: dict[str, Any]) -> list[str]:
+        """Pictures that can be loaded and that Telegram accepts: a single bad one makes a whole album fail.
+
+        Small previews of a result list and identical copies are left out when there are others.
+        """
+        uid, urls = view["uid"], view.get("bilder") or []
+        base = self._base_url()
+        fotos, vorschau, gesehen = [], [], set()
+        for i, url in enumerate(urls):
+            try:
+                bild = await self.c.async_image(uid, i)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Bild %s/%s nicht ladbar: %s", uid, i, err)
+                bild = None
+            info = await self.hass.async_add_executor_job(bild_info, bild[0]) if bild else None
+            if info is None or info[0] not in FOTO_FORMATE or len(bild[0]) > FOTO_MAX \
+                    or info[1] + info[2] > 10000 or max(info[1:]) > 20 * min(info[1:]):
+                _LOGGER.debug("Bild %s/%s ausgelassen: %s", uid, i, info)
+                continue
+            if (kopie := hash(bild[0])) in gesehen:
+                continue
+            gesehen.add(kopie)
+            (vorschau if max(info[1:]) < VORSCHAU else fotos).append(base + url)
+        return fotos or vorschau
+
+    async def _album(self, urls: list[str], caption: str | None, keys: list | None, uid: str) -> None:
+        """Send pictures as an album; a picture Telegram refuses is left out and the rest sent again."""
+        urls = list(urls)
+        while True:
+            text = {"caption": caption, "parse_mode": "html"} if caption else {}
+            try:
+                if len(urls) == 1:
+                    res = await self._call("send_photo", {
+                        "chat_id": self.chat, "url": urls[0], "verify_ssl": False, "disable_notification": True,
+                        **text, **({"inline_keyboard": keys} if keys else {})}, True)
+                else:
+                    media = [{"media_type": "photo", "url": u, "verify_ssl": False} for u in urls]
+                    if caption:
+                        media[0]["caption"] = caption
+                    res = await self._call("send_media_group", {"chat_id": self.chat, "disable_notification": True,
+                                                                "parse_mode": "html", "media": media}, True)
+            except Exception as err:  # noqa: BLE001
+                nr = re.search(r"#(\d+)", str(err))
+                if len(urls) < 2 or not nr or not 1 <= int(nr.group(1)) <= len(urls):
+                    raise
+                _LOGGER.info("Bild %s von %s von Telegram abgelehnt: %s", nr.group(1), uid, err)
+                urls.pop(int(nr.group(1)) - 1)
+                continue
+            self._merken(_ids(res), uid)
+            return
 
     def sedcard_parts(self, view: dict[str, Any], match: ranking.Match | None,
                       cond: dict[str, Any] | None = None) -> tuple[list[str], list[str], str]:

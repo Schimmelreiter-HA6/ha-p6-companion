@@ -1,8 +1,10 @@
 """2.16: an own Telegram bot reports new models within the distance (invented data)."""
 
+from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant, SupportsResponse
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -25,6 +27,9 @@ async def aufbau(hass: HomeAssistant, monkeypatch):
         async def _run(call):
             if fehler:
                 raise fehler[0]
+            for n, m in enumerate(call.data.get("media") or [], 1):
+                if any(f"/{i}?" in m["url"] for i in ns.abgelehnt):
+                    raise RuntimeError(f'Failed to send message #{n} with the error message "image_process_failed"')
             calls.append((name, dict(call.data)))
             return {"chats": [{"chat_id": CHAT, "message_id": len(calls)}]} if call.return_response else None
         return _run
@@ -35,7 +40,10 @@ async def aufbau(hass: HomeAssistant, monkeypatch):
     async def hashes():
         return None
 
-    ns = SimpleNamespace(calls=calls, fehler=fehler)
+    ns = SimpleNamespace(calls=calls, fehler=fehler, bilder={}, abgelehnt=set())
+
+    async def image(uid, i):
+        return ns.bilder.get((uid, i), (_bild(i), "image/jpeg"))
 
     async def bot(platform: str = "broadcast"):
         b = MockConfigEntry(domain="telegram_bot", data={"platform": platform}, subentries_data=[
@@ -45,6 +53,7 @@ async def aufbau(hass: HomeAssistant, monkeypatch):
         await hass.async_block_till_done()  # the options reload the integration
         ns.c = c = entry.runtime_data
         monkeypatch.setattr(c, "_hash_pictures", hashes)
+        monkeypatch.setattr(c, "async_image", image)
         monkeypatch.setattr(c, "searches", lambda: {
             "nah": SimpleNamespace(data={"max_km": 50}), "weit": SimpleNamespace(data={"max_km": 75})})
         return c.neuigkeiten
@@ -65,6 +74,12 @@ async def aufbau(hass: HomeAssistant, monkeypatch):
     await hass.async_block_till_done()
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+def _bild(farbe: int, fmt: str = "JPEG", size: tuple[int, int] = (600, 800)) -> bytes:
+    out = BytesIO()
+    Image.new("RGB", size, (farbe * 9, 20, 99)).save(out, fmt)
+    return out.getvalue()
 
 
 async def _senden(neu, *uids):
@@ -149,6 +164,44 @@ async def test_pictures_and_complete_sedcard(aufbau) -> None:
     for v in viele:
         assert any(v in t for t in texts)
     assert all(d["disable_notification"] for _, d in aufbau.calls)
+
+
+async def test_bad_pictures_do_not_cost_the_album(aufbau) -> None:
+    neu = await aufbau.bot()
+    aufbau.model("H1", 5, bilder=8, listing={"bild": "https://x.invalid/H1/vorschau.webp"},
+                 bilder_alt=["https://x.invalid/H1/vorschau.webp"])
+    b = aufbau.bilder
+    b["H1", 1] = None  # gone at the site
+    b["H1", 2] = (b"<html>", "image/jpeg")
+    b["H1", 3] = b["H1", 0] = (_bild(0), "image/jpeg")  # the same twice
+    b["H1", 7] = (_bild(7, size=(300, 280)), "image/jpeg")  # an old preview
+    aufbau.abgelehnt.add(5)  # refused by Telegram
+    assert len(aufbau.c.view(aufbau.c.models["H1"])["bilder"]) == 8
+    await _senden(neu, "H1")
+    assert [n for n, _ in aufbau.calls] == ["send_media_group"]
+    media = aufbau.calls[0][1]["media"]
+    assert [m["url"].split("/bild/H1/")[1].split("?")[0] for m in media] == ["0", "4", "6"]
+    assert "NameH1" in media[0]["caption"] and not any("caption" in m for m in media[1:])
+
+
+async def test_only_the_preview(aufbau) -> None:
+    neu = await aufbau.bot()
+    aufbau.model("H2", 5, listing={"bild": "https://x.invalid/H2/vorschau.webp"})
+    aufbau.bilder["H2", 0] = (_bild(2, size=(300, 280)), "image/jpeg")
+    await _senden(neu, "H2")
+    assert [n for n, _ in aufbau.calls] == ["send_photo"] and "NameH2" in aufbau.calls[0][1]["caption"]
+
+
+def test_avif_becomes_jpeg(tmp_path) -> None:
+    from custom_components.p6_companion.coordinator import _read_cached, _umwandeln, _write_cached, bild_info
+
+    assert _umwandeln(_bild(1)) is None and _umwandeln(_bild(1, "WEBP")) is None
+    daten, art = _umwandeln(_bild(1, "AVIF"))
+    assert art == "image/jpeg" and bild_info(daten) == ("JPEG", 600, 800)
+    _write_cached(tmp_path / "a", b"alt", "image/webp")
+    _write_cached(tmp_path / "a", daten, art)
+    assert _read_cached(tmp_path / "a") == (daten, "image/jpeg") and len(list(tmp_path.iterdir())) == 1
+    assert bild_info(b"nix") is None
 
 
 async def test_known_from_another_ad(aufbau) -> None:

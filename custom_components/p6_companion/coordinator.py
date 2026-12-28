@@ -946,6 +946,9 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
         path = folder / cache_key(url)
         cached = await self.hass.async_add_executor_job(_read_cached, path)
         if cached:
+            if neu := await self.hass.async_add_executor_job(_umwandeln, cached[0]):  # stored before 2.17.1
+                await self.hass.async_add_executor_job(_write_cached, path, *neu)
+                return neu
             return cached
         status, data, ctype = await self.fetcher.get_bytes(site, url)
         if status in (401, 403, 410) and rec["site"] == "kaufmich" and rec.get("listed"):
@@ -956,6 +959,7 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
                 status, data, ctype = await self.fetcher.get_bytes(rec["site"], url)
         if status != 200 or not data:
             return None
+        data, ctype = await self.hass.async_add_executor_job(_umwandeln, data) or (data, ctype)
         await self.hass.async_add_executor_job(_write_cached, folder / cache_key(url), data, ctype)
         return data, ctype
 
@@ -1526,6 +1530,36 @@ def _read_cached(path: Path) -> tuple[bytes, str] | None:
     return None
 
 
+def _umwandeln(data: bytes) -> tuple[bytes, str] | None:
+    """JPEG of an AVIF/HEIF picture (kinky sends them under a .webp name, Telegram refuses them); None: fine as it is."""
+    from io import BytesIO
+
+    if data[4:8] != b"ftyp":
+        return None
+    try:
+        from PIL import Image
+
+        out = BytesIO()
+        with Image.open(BytesIO(data)) as im:
+            im.convert("RGB").save(out, "JPEG", quality=90)
+    except Exception:  # noqa: BLE001 - not readable here
+        return None
+    return out.getvalue(), "image/jpeg"
+
+
+def bild_info(data: bytes) -> tuple[str, int, int] | None:
+    """(format, width, height); None: not a picture."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(data)) as im:
+            return str(im.format), *im.size
+    except Exception:  # noqa: BLE001
+        return None
+
+
 HASH_PICTURES = 4  # pictures per model that get a fingerprint
 MAX_OLD_PICTURES = 200  # pictures no longer in the ad that are still shown
 
@@ -1618,4 +1652,7 @@ def read_own_image(folder: Path, source: str) -> tuple[bytes, str] | None:
 def _write_cached(path: Path, data: bytes, ctype: str) -> None:
     ext = {"image/webp": "webp", "image/png": "png", "image/gif": "gif"}.get(ctype.split(";")[0], "jpg")
     path.parent.mkdir(parents=True, exist_ok=True)
+    for old in path.parent.glob(path.name + ".*"):
+        if old.suffix != f".{ext}":
+            old.unlink(missing_ok=True)
     path.with_name(f"{path.name}.{ext}").write_bytes(data)
