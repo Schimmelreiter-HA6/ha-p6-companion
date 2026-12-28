@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "p6_companion"
 NAME = "P6 Companion"
-VERSION = "2.15.0"  # keep in line with manifest.json
+VERSION = "2.16.0"  # keep in line with manifest.json
 
 SUBENTRY_SEARCH = "search"
 
@@ -28,6 +28,8 @@ OPT_FIGUR = "figur_grenzen"
 OPT_GEWICHTUNG = "gewichtung"  # 2.14: {"plus2"|"plus3"|"minus2"|"minus3": ["Kategorie|Eintrag" | "feld=Wert", ...]}
 OPT_TG_ENTRY = "telegram_config_entry"  # Telegram bot of the menu (empty: the only one)
 OPT_TG_CHAT = "telegram_chat_id"  # chat of the menu (0: no menu)
+OPT_NEU_ENTRY = "telegram_neu_config_entry"  # 2.16: Telegram bot that reports new models (empty: none)
+OPT_NEU_KM = "telegram_neu_umkreis"  # up to this distance
 OPT_VORLIEBEN = "vorlieben_anzahl"  # number of Vorlieben filters (even, 2..20)  # {level: [bmi_from, bmi_to, konf_from, konf_to]}
 OPT_USER_AGENT = "user_agent"  # of the browser the cookies come from (Cloudflare binds cf_clearance to it)
 COOKIE_SITES = ("kaufmich", "kinky", "6profis", "ladies", "erobella", "eronity")  # sites whose login cookies can be entered
@@ -52,6 +54,8 @@ DEFAULTS = {
     OPT_VORLIEBEN: 10,
     OPT_TG_ENTRY: "",
     OPT_TG_CHAT: 0,
+    OPT_NEU_ENTRY: "",
+    OPT_NEU_KM: 50,
     OPT_USER_AGENT: "",
 }
 

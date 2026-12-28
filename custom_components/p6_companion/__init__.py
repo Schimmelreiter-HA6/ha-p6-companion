@@ -22,7 +22,7 @@ from .coordinator import P6CompanionCoordinator
 from .entity import hub_device
 from .migrate import async_takeover
 from .skript import async_register as async_register_script, ensure_secret
-from .telegram import Menue
+from .telegram import Menue, Neuigkeiten
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -138,6 +138,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: P6CompanionConfigEntry) 
     coordinator.menue = menue
     if menue.active:
         for unsub in menue.async_start():
+            entry.async_on_unload(unsub)
+    neu = Neuigkeiten(hass, coordinator)
+    if neu.active:
+        coordinator.neuigkeiten = neu
+        for unsub in neu.async_start():
             entry.async_on_unload(unsub)
     # The first run can take several minutes (polite request spacing) -> do not block startup.
     entry.async_create_background_task(hass, coordinator.async_refresh(), f"{DOMAIN}_first_refresh")

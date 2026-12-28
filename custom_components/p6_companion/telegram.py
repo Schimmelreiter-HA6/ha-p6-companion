@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import re
 from html import escape, unescape
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
 from . import ranking
-from .const import OPT_TG_CHAT, OPT_TG_ENTRY
+from .const import CONF_MAX_KM, DEFAULT_MAX_KM, OPT_NEU_ENTRY, OPT_NEU_KM, OPT_TG_CHAT, OPT_TG_ENTRY
 from .haus import P as HAUS, HausDialog
 from .render import SITE_NAMES, display_vorlieben, km_text, kontakt_text, tabu_kat, u_html, visible_sedcard
 
@@ -29,6 +31,11 @@ ALBUM = 10  # photos per media group (Telegram limit)
 PAUSE = 2.0  # seconds between two models, against the flood limit
 TEXT_MAX = 4000  # Telegram allows 4096 characters per message
 CAPTION_MAX = 1024  # characters of a photo caption (visible text, UTF-16)
+
+NEU_WARTEN = 180  # seconds after the last new model: pictures are compared first (same woman, other ad)
+NEU_PAUSE = 8.0  # seconds between two new models
+NEU_WIEDER = 600  # seconds until the next try when Telegram does not answer
+NEU_VERSUCHE = 5
 
 LISTS = ("merkliste", "besucht")
 TOP = 5  # models per list of menue.yaml (its "anzahl")
@@ -94,6 +101,18 @@ def _fit(main: list[str], link: str) -> tuple[str, list[str]]:
     return _join([*lines, "…"] if dropped else lines, [], link), dropped
 
 
+def _teile(text: str) -> list[str]:
+    """Text in messages of at most TEXT_MAX characters, broken between lines (each line closes its tags)."""
+    out, cur = [], ""
+    for line in text.split("\n"):
+        if cur and len(cur) + 1 + len(line) > TEXT_MAX:
+            out.append(cur)
+            cur = line
+        else:
+            cur = f"{cur}\n{line}" if cur else line
+    return [t for t in (*out, cur) if t.strip()]
+
+
 def _ids(res: Any) -> list[int]:
     """Message ids of a send service response ({"chats": [{"message_id": id or [ids]}]})."""
     out: list[int] = []
@@ -154,6 +173,17 @@ class Menue:
             TG, service, data, blocking=True, return_response=response or None
         )
 
+    def _mein_bot(self, event: Event) -> bool:
+        """With several bots in Home Assistant: the event is from the bot of this menu."""
+        bot = (event.data.get("bot") or {}).get("config_entry_id")
+        return not bot or not self.entry_id or bot == self.entry_id
+
+    async def _send_lang(self, text: str, keyboard: list | None, uid: str) -> None:
+        """Text of any length; the buttons are under the last message."""
+        teile = _teile(text)
+        for i, teil in enumerate(teile):
+            await self._send(teil, keyboard if i == len(teile) - 1 else None, uid)
+
     async def _send(self, text: str, keyboard: list | None = None, uid: str | None = None,
                     session: bool = True) -> int | None:
         data: dict[str, Any] = {"chat_id": self.chat, "message": text, "parse_mode": "html",
@@ -213,6 +243,8 @@ class Menue:
     # --------------------------------------------------------------- events
     async def _on_command(self, event: Event) -> None:
         d = event.data
+        if not self._mein_bot(event):
+            return
         if str(d.get("command") or "").lower() != self.command or int(d.get("chat_id") or 0) != self.chat:
             return
         if d.get("id"):
@@ -222,7 +254,7 @@ class Menue:
     async def _on_callback(self, event: Event) -> None:
         d = event.data
         data = str(d.get("data") or "")
-        if not data.startswith(PREFIX) or int(d.get("chat_id") or 0) != self.chat:
+        if not self._mein_bot(event) or not data.startswith(PREFIX) or int(d.get("chat_id") or 0) != self.chat:
             return
         cb_id = str(d.get("id"))
         msg_id = int((d.get("message") or {}).get("message_id") or 0)
@@ -365,7 +397,7 @@ class Menue:
         except NoURLAvailableError:
             return get_url(self.hass)
 
-    def _model_keys(self, uid: str) -> list:
+    def _model_keys(self, uid: str) -> list | None:
         rec = self.c.models.get(uid) or {}
         return [[[T_MERKEN[bool(rec.get("interessant"))], f"{PREFIX}merken_{uid}"],
                  [self.t("telegram.knopf_besucht_an" if rec.get("besucht") else "telegram.knopf_besucht"),
@@ -383,7 +415,7 @@ class Menue:
         photos = [base + url for url in view.get("bilder") or []]
         uid = view["uid"]
         if not photos:
-            await self._send(self.sedcard(view, match, cond), keys, uid)
+            await self._send_lang(_join(main, vor, link), keys, uid)
             return
         caption, rest = _join(main, vor, link), None
         if _visible(caption) > CAPTION_MAX:
@@ -393,7 +425,7 @@ class Menue:
             if len(photos) == 1:
                 res = await self._call("send_photo", {
                     "chat_id": self.chat, "url": photos[0], "verify_ssl": False, "caption": caption,
-                    "parse_mode": "html", "disable_notification": True, **({} if rest else {"inline_keyboard": keys})},
+                    "parse_mode": "html", "disable_notification": True, **({} if rest or not keys else {"inline_keyboard": keys})},
                     True)
                 self._merken(_ids(res), uid)
             else:
@@ -406,10 +438,12 @@ class Menue:
                     self._merken(_ids(res), uid)
         except Exception as err:  # noqa: BLE001 - the sedcard still comes, as text
             _LOGGER.warning("Bilder von %s nicht gesendet: %s", view["uid"], err)
-            await self._send(self.sedcard(view, match, cond), keys, uid)
+            await self._send_lang(_join(main, vor, link), keys, uid)
             return
-        if rest is not None or len(photos) > 1:
-            await self._send(rest if rest is not None else main[0], keys, uid)
+        if rest is not None:
+            await self._send_lang(rest, keys, uid)
+        elif len(photos) > 1 and keys:
+            await self._send(main[0], keys, uid)
 
     def sedcard_parts(self, view: dict[str, Any], match: ranking.Match | None,
                       cond: dict[str, Any] | None = None) -> tuple[list[str], list[str], str]:
@@ -462,15 +496,6 @@ class Menue:
         link = " · ".join(f'<a href="{escape(x["url"], quote=True)}">Profil auf {escape(x["seite"])}</a>' for x in links)
         return lines, vor_lines, link
 
-    def sedcard(self, view: dict[str, Any], match: ranking.Match | None, cond: dict[str, Any] | None = None) -> str:
-        main, vor, link = self.sedcard_parts(view, match, cond)
-        text = _join(main, vor, "")
-        tail = f"\n\n{link}" if link else ""
-        if len(text) + len(tail) > TEXT_MAX:
-            cut = text[: TEXT_MAX - len(tail) - 2]
-            text = cut[: cut.rfind("\n")] + "\n…"
-        return text + tail
-
     def _missing(self, missing: list[str]) -> list[str]:
         repl = self.c.maps.replace
         out = []
@@ -482,3 +507,138 @@ class Menue:
                 label = ranking.CRITERIA[crit][0]
                 out.append(repl.felder.get(label, label))
         return out
+
+
+class Neuigkeiten(Menue):
+    """2.16: sends every new model within the set distance with pictures and sedcard, without a sound.
+
+    An own bot; it goes to every chat allowed there. The buttons need a bot that receives messages
+    (not "broadcast"). Waiting models are kept in the database: a restart loses none.
+    """
+
+    def __init__(self, hass: HomeAssistant, coordinator: P6CompanionCoordinator) -> None:
+        super().__init__(hass, coordinator)
+        opts = coordinator.config_entry.options
+        self.entry_id = opts.get(OPT_NEU_ENTRY) or None
+        self.km = float(opts.get(OPT_NEU_KM) or DEFAULT_MAX_KM)
+        self._unsub: Any = None
+
+    @property
+    def _bot(self) -> Any:
+        return self.hass.config_entries.async_get_entry(self.entry_id) if self.entry_id else None
+
+    @property
+    def active(self) -> bool:
+        return self._bot is not None
+
+    @property
+    def chats(self) -> list[int]:
+        bot = self._bot
+        return [int(s.data["chat_id"]) for s in bot.subentries.values() if s.data.get("chat_id")] if bot else []
+
+    @property
+    def offen(self) -> dict[str, int]:
+        """Waiting models: uid -> failed tries."""
+        return self.c.db.setdefault("telegram_neu", {})
+
+    @callback
+    def async_start(self) -> list:
+        if self.offen:
+            self._planen(NEU_WARTEN)
+        # the menu answers the buttons of its own bot
+        same = self.entry_id == self.c.config_entry.options.get(OPT_TG_ENTRY)
+        return [self._stopp] + ([] if same else [self.hass.bus.async_listen("telegram_callback", self._on_callback)])
+
+    @callback
+    def _stopp(self) -> None:
+        if self._unsub:
+            self._unsub()
+            self._unsub = None
+
+    @callback
+    def _planen(self, sekunden: float) -> None:
+        self._stopp()
+        self._unsub = async_call_later(self.hass, sekunden, self._los)
+
+    @callback
+    def vormerken(self, uid: str) -> None:
+        self.offen.setdefault(uid, 0)
+        self._gespeichert()
+        self._planen(NEU_WARTEN)
+
+    @callback
+    def _los(self, _now: Any) -> None:
+        self._unsub = None
+        if self._task and not self._task.done():
+            self._planen(NEU_WARTEN)
+            return
+        self._task = self.c.config_entry.async_create_background_task(self.hass, self._senden(), "p6_companion neue Models")
+
+    def _merken(self, ids: list[int], uid: str | None) -> None:
+        """Not part of the session of the menu: its clean-up leaves these messages alone."""
+
+    async def _on_callback(self, event: Event) -> None:
+        chat = int(event.data.get("chat_id") or 0)
+        action = str(event.data.get("data") or "").removeprefix(PREFIX)
+        if chat in self.chats and action.startswith(("merken_", "besucht_")):
+            taste = copy.copy(self)  # a report to another chat may be under way
+            taste.chat = chat
+            await Menue._on_callback(taste, event)  # noqa: SLF001
+
+    def _model_keys(self, uid: str) -> list | None:
+        bot = self._bot
+        return None if bot is None or bot.data.get("platform") == "broadcast" else super()._model_keys(uid)
+
+    async def _call(self, service: str, data: dict[str, Any], response: bool = False) -> Any:
+        if service.startswith("send_"):
+            data = {**data, "disable_notification": True}
+        return await super()._call(service, data, response)
+
+    def _im_umkreis(self, rec: dict[str, Any], view: dict[str, Any]) -> bool:
+        if (km := view.get("distanz")) is not None:
+            return km <= self.km
+        subs = self.c.searches()  # distance unknown: the radius of the search counts
+        return any(float(subs[s].data.get(CONF_MAX_KM) or 1e9) <= self.km for s in rec["searches"] if s in subs)
+
+    def _zu_melden(self, uid: str) -> dict[str, Any] | None:
+        """View of a model to report; None: gone, not wanted, too far away or known already from another ad."""
+        rec = self.c.models.get(uid)
+        if rec is None or not rec.get("listed") or rec.get("uninteressant") or rec.get("besucht"):
+            return None
+        top = self.c.models.get(self.c.group_of(uid)) or rec
+        others = [r for r in (top, *self.c._others(top)) if r["uid"] != uid]  # noqa: SLF001
+        for other in others:
+            if other["uid"] not in self.offen or other is top:
+                return None  # known, or reported under the shown ad
+        view = self.c.view(rec)
+        if view.get("ausgeschlossen") or not self._im_umkreis(rec, view):
+            return None
+        return view
+
+    async def _senden(self) -> None:
+        try:
+            await self.c._hash_pictures()  # noqa: SLF001 - finds the same woman in another ad
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Bildvergleich vor der Meldung: %s", err)
+        plan = {uid: self._zu_melden(uid) for uid in list(self.offen)}
+        for uid, view in plan.items():
+            if view is None:
+                self.offen.pop(uid, None)
+                continue
+            try:
+                for self.chat in self.chats:
+                    await self._send_model(view, None)
+            except Exception as err:  # noqa: BLE001
+                tries = self.offen.get(uid, 0) + 1
+                if tries >= NEU_VERSUCHE:
+                    _LOGGER.warning("Neues Model %s nicht gemeldet: %s", uid, err)
+                    self.offen.pop(uid, None)
+                    continue
+                self.offen[uid] = tries
+                _LOGGER.info("Neues Model %s noch nicht gemeldet: %s", uid, err)
+                self._planen(NEU_WIEDER)
+                break
+            self.offen.pop(uid, None)
+            self._gespeichert()
+            await asyncio.sleep(NEU_PAUSE)
+        self._gespeichert()

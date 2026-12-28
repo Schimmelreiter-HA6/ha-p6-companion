@@ -824,6 +824,8 @@ class P6CompanionCoordinator(DataUpdateCoordinator[None]):
             self.hass.async_create_task(self.async_cache_images(rec["uid"]))
         if rec.get("announce"):
             rec["announce"] = False
+            if neu := getattr(self, "neuigkeiten", None):
+                neu.vormerken(rec["uid"])
             view = self.view(rec)
             self.hass.bus.async_fire(
                 EVENT_NEW,

@@ -41,7 +41,9 @@
           "cookies_ladies": "ladies.de: Cookies",
           "refresh_erobella": "erobella: Profile auffrischen alle",
           "cookies_erobella": "erobella.com: Cookies",
-          "cookies_eronity": "eroNity: Cookies"
+          "cookies_eronity": "eroNity: Cookies",
+          "telegram_neu_config_entry": "Telegram-Bot für neue Models",
+          "telegram_neu_umkreis": "Umkreis für neue Models"
         },
         "data_description": {
           "refresh_6profis": "6profis-Profile werden einmal beim Auftauchen und einmal nach dieser Zeit geladen.",
@@ -59,7 +61,9 @@
           "cookies_6profis": "Wie bei kaufmich.",
           "cookies_ladies": "Nötig: ladies.de zeigt sonst Cloudflare-Prüfungen (oder FlareSolverr eintragen). Mit Anmeldung auch die Bilder ab 18.",
           "cookies_erobella": "Nur nötig, wenn Bilder ohne Anmeldung verschwommen sind.",
-          "cookies_eronity": "Nötig: die Mitgliedersuche geht nur angemeldet. Profile und Galerien kommerzieller Mitglieder werden ebenfalls geladen (eroNity zeigt diese Abrufe als Besuche an)."
+          "cookies_eronity": "Nötig: die Mitgliedersuche geht nur angemeldet. Profile und Galerien kommerzieller Mitglieder werden ebenfalls geladen (eroNity zeigt diese Abrufe als Besuche an).",
+          "telegram_neu_config_entry": "Meldet jedes neue Model im Umkreis ohne Ton, mit Bildern und Sedcard, an alle Chats dieses Bots. Tasten zum Merken nur, wenn der Bot Nachrichten empfängt (nicht „Broadcast“). Leer: keine Meldungen.",
+          "telegram_neu_umkreis": "Nur für die Meldungen neuer Models."
         },
         "description": "Adresse für das P6-Userscript (geheim halten, sie enthält den Schlüssel):\n\n`{skript_adresse}`"
       },

@@ -1,0 +1,156 @@
+"""2.16: an own Telegram bot reports new models within the distance (invented data)."""
+
+from types import SimpleNamespace
+
+import pytest
+from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import HomeAssistant, SupportsResponse
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.p6_companion import telegram
+from custom_components.p6_companion.const import OPT_NEU_ENTRY, OPT_NEU_KM
+from tests.test_skript import _setup
+
+CHAT = 4711
+
+
+@pytest.fixture
+async def aufbau(hass: HomeAssistant, monkeypatch):
+    monkeypatch.setattr(telegram, "NEU_PAUSE", 0)
+    entry = await _setup(hass)
+    calls: list[tuple[str, dict]] = []
+    fehler: list[Exception] = []
+
+    def dienst(name):
+        async def _run(call):
+            if fehler:
+                raise fehler[0]
+            calls.append((name, dict(call.data)))
+            return {"chats": [{"chat_id": CHAT, "message_id": len(calls)}]} if call.return_response else None
+        return _run
+
+    for name in ("send_message", "send_photo", "send_media_group", "answer_callback_query", "edit_replymarkup"):
+        hass.services.async_register("telegram_bot", name, dienst(name), supports_response=SupportsResponse.OPTIONAL)
+
+    async def hashes():
+        return None
+
+    ns = SimpleNamespace(calls=calls, fehler=fehler)
+
+    async def bot(platform: str = "broadcast"):
+        b = MockConfigEntry(domain="telegram_bot", data={"platform": platform}, subentries_data=[
+            ConfigSubentryData(data={"chat_id": CHAT}, subentry_type="allowed_chat_ids", title="x", unique_id=str(CHAT))])
+        b.add_to_hass(hass)
+        hass.config_entries.async_update_entry(entry, options={**entry.options, OPT_NEU_ENTRY: b.entry_id, OPT_NEU_KM: 50})
+        await hass.async_block_till_done()  # the options reload the integration
+        ns.c = c = entry.runtime_data
+        monkeypatch.setattr(c, "_hash_pictures", hashes)
+        monkeypatch.setattr(c, "searches", lambda: {
+            "nah": SimpleNamespace(data={"max_km": 50}), "weit": SimpleNamespace(data={"max_km": 75})})
+        return c.neuigkeiten
+
+    def model(uid: str, km: float | None, suche: str = "nah", bilder: int = 0, **extra):
+        c = ns.c
+        c.models[uid] = {
+            "uid": uid, "site": "kinky", "site_id": uid, "url": f"https://www.kinky.nl/sexdate/{uid}", "name": f"Name{uid}",
+            "first_seen": "2026-12-28T10:00:00+00:00", "listed": True, "searches": {suche: {"distanz": km}}, "listing": {},
+            "profile": {"name": f"Name{uid}", "sedcard": {"alter": 30, "groesse": 170},
+                        "vorlieben": {"Service": ["Eins", "Zwei"]},
+                        "bilder": [f"https://x.invalid/{uid}/{i}.jpg" for i in range(bilder)]},
+            "profile_count": 1, "next_profile_at": None, **extra}
+        c._refresh_selection()
+
+    ns.bot, ns.model = bot, model
+    yield ns
+    await hass.async_block_till_done()
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def _senden(neu, *uids):
+    for u in uids:
+        neu.vormerken(u)
+    neu._stopp()
+    await neu._senden()
+    neu._stopp()
+
+
+async def test_only_new_within_distance_and_silent(aufbau) -> None:
+    neu = await aufbau.bot()
+    assert neu.active and neu.chats == [CHAT]
+    aufbau.model("A1", 49.9)
+    aufbau.model("A2", 50.1, "weit")
+    aufbau.model("A3", None)  # distance unknown, found by the search of 50 km
+    aufbau.model("A4", None, "weit")
+    aufbau.model("A5", 5, uninteressant=True)
+    aufbau.model("A6", 5, listed=False)
+    await _senden(neu, "A1", "A2", "A3", "A4", "A5", "A6", "GIBTESNICHT")
+    assert [n for n, _ in aufbau.calls] == ["send_message"] * 2
+    for _, d in aufbau.calls:
+        assert d["disable_notification"] is True and d["chat_id"] == CHAT and d["config_entry_id"] == neu.entry_id
+        assert "inline_keyboard" not in d  # a broadcast bot cannot answer buttons
+    text = aufbau.calls[0][1]["message"]
+    assert "NameA1, 30" in text and "Eins, Zwei" in text and "kinky.nl/sexdate/A1" in text
+    assert neu.offen == {}
+    await _senden(neu)
+    assert len(aufbau.calls) == 2
+
+
+async def test_pictures_and_complete_sedcard(aufbau) -> None:
+    neu = await aufbau.bot()
+    aufbau.model("B1", 5, bilder=13)
+    viele = [f"Angebot Nummer {i:03d}" for i in range(400)]
+    aufbau.c.models["B1"]["profile"]["vorlieben"] = {"Service": viele[:200], "Bizarr": viele[200:]}
+    aufbau.c.invalidate("B1")
+    await _senden(neu, "B1")
+    names = [n for n, _ in aufbau.calls]
+    assert names[:2] == ["send_media_group"] * 2 and set(names[2:]) == {"send_message"} and len(names) > 3
+    assert sum(len(d["media"]) for n, d in aufbau.calls if n == "send_media_group") == 13
+    texts = [d["message"] for n, d in aufbau.calls if n == "send_message"]
+    assert all(len(t) <= 4096 for t in texts)
+    for v in viele:
+        assert any(v in t for t in texts)
+    assert all(d["disable_notification"] for _, d in aufbau.calls)
+
+
+async def test_known_from_another_ad(aufbau) -> None:
+    neu = await aufbau.bot()
+    for u in ("C1", "C2", "D1", "D2"):
+        aufbau.model(u, 5)
+    c = aufbau.c
+    c.models["C2"]["gleich_wie"] = "C1"
+    c.models["D2"]["gleich_wie"] = "D1"
+    c._refresh_selection()
+    await _senden(neu, "C1", "C2")  # both new: once
+    assert len(aufbau.calls) == 1
+    aufbau.calls.clear()
+    await _senden(neu, c.models["D1"].get("dublette_von") and "D1" or "D2")  # the other one is known
+    assert aufbau.calls == []
+
+
+async def test_telegram_down_keeps_the_model(aufbau) -> None:
+    neu = await aufbau.bot()
+    aufbau.model("E1", 5)
+    aufbau.fehler.append(RuntimeError("weg"))
+    await _senden(neu, "E1")
+    assert neu.offen == {"E1": 1}
+    aufbau.fehler.clear()
+    await _senden(neu)
+    assert neu.offen == {} and len(aufbau.calls) == 1
+
+
+async def test_buttons_of_a_receiving_bot(hass: HomeAssistant, aufbau) -> None:
+    neu = await aufbau.bot("polling")
+    aufbau.model("F1", 5)
+    await _senden(neu, "F1")
+    keys = aufbau.calls[0][1]["inline_keyboard"]
+    assert keys[0][0][1] == "/nt_merken_F1"
+    aufbau.calls.clear()
+    data = {"id": "1", "data": "/nt_merken_F1", "chat_id": CHAT, "message": {"message_id": 5}}
+    hass.bus.async_fire("telegram_callback", {**data, "bot": {"config_entry_id": "anderer"}})
+    await hass.async_block_till_done()
+    assert not aufbau.calls and not aufbau.c.models["F1"].get("interessant")
+    hass.bus.async_fire("telegram_callback", {**data, "bot": {"config_entry_id": neu.entry_id}})
+    await hass.async_block_till_done()
+    assert aufbau.c.models["F1"]["interessant"] is True
+    assert {d["config_entry_id"] for _, d in aufbau.calls} == {neu.entry_id}
