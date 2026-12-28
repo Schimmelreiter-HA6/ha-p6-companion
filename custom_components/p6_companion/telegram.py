@@ -15,7 +15,7 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
 from . import ranking
-from .const import CONF_MAX_KM, DEFAULT_MAX_KM, OPT_NEU_ENTRY, OPT_NEU_KM, OPT_TG_CHAT, OPT_TG_ENTRY
+from .const import CONF_MAX_KM, DEFAULT_MAX_KM, OPT_NEU_ALTER, OPT_NEU_ENTRY, OPT_NEU_KM, OPT_TG_CHAT, OPT_TG_ENTRY
 from .haus import P as HAUS, HausDialog
 from .render import SITE_NAMES, display_vorlieben, km_text, kontakt_text, tabu_kat, u_html, visible_sedcard
 
@@ -159,11 +159,25 @@ class Menue:
 
     @callback
     def async_start(self) -> list:
+        self._bot_gewechselt()
         return [
             self.hass.bus.async_listen("telegram_command", self._on_command),
             self.hass.bus.async_listen("telegram_callback", self._on_callback),
             *self.haus.async_start(),
         ]
+
+    @callback
+    def _bot_gewechselt(self) -> None:
+        """2.17: the menu has moved to another bot. Message ids count per bot: with those of the former one the
+        clean-up would delete strange messages."""
+        db = getattr(self.c, "db", None)
+        if not isinstance(db, dict) or db.get("telegram_bot_menue") == self.entry_id:
+            return
+        if "telegram_bot_menue" in db:
+            self._session.clear()
+            self._markiert.clear()
+        db["telegram_bot_menue"] = self.entry_id
+        self._gespeichert()
 
     # ------------------------------------------------------------ telegram
     async def _call(self, service: str, data: dict[str, Any], response: bool = False) -> Any:
@@ -521,6 +535,7 @@ class Neuigkeiten(Menue):
         opts = coordinator.config_entry.options
         self.entry_id = opts.get(OPT_NEU_ENTRY) or None
         self.km = float(opts.get(OPT_NEU_KM) or DEFAULT_MAX_KM)
+        self.alter = int(opts.get(OPT_NEU_ALTER) or 0)
         self._unsub: Any = None
 
     @property
@@ -600,6 +615,10 @@ class Neuigkeiten(Menue):
         subs = self.c.searches()  # distance unknown: the radius of the search counts
         return any(float(subs[s].data.get(CONF_MAX_KM) or 1e9) <= self.km for s in rec["searches"] if s in subs)
 
+    def _im_alter(self, view: dict[str, Any]) -> bool:
+        alter = view["sedcard"].get("alter")
+        return not self.alter or not isinstance(alter, (int, float)) or alter <= self.alter
+
     def _zu_melden(self, uid: str) -> dict[str, Any] | None:
         """View of a model to report; None: gone, not wanted, too far away or known already from another ad."""
         rec = self.c.models.get(uid)
@@ -611,7 +630,7 @@ class Neuigkeiten(Menue):
             if other["uid"] not in self.offen or other is top:
                 return None  # known, or reported under the shown ad
         view = self.c.view(rec)
-        if view.get("ausgeschlossen") or not self._im_umkreis(rec, view):
+        if view.get("ausgeschlossen") or not self._im_umkreis(rec, view) or not self._im_alter(view):
             return None
         return view
 

@@ -59,6 +59,7 @@ from .const import (
     OPT_REFRESH,
     OPT_GRACE,
     OPT_SCAN_INTERVAL,
+    OPT_NEU_ALTER,
     OPT_NEU_ENTRY,
     OPT_NEU_KM,
     OPT_TG_CHAT,
@@ -165,6 +166,7 @@ class P6CompanionOptionsFlow(OptionsFlow):
             data[OPT_TG_CHAT] = int(user_input.get(OPT_TG_CHAT) or 0)
             data[OPT_NEU_ENTRY] = user_input.get(OPT_NEU_ENTRY) or ""
             data[OPT_NEU_KM] = int(user_input.get(OPT_NEU_KM) or DEFAULT_MAX_KM)
+            data[OPT_NEU_ALTER] = int(user_input.get(OPT_NEU_ALTER) or 0)
             self._data = data
             return await self.async_step_vorlieben()
 
@@ -209,6 +211,7 @@ class P6CompanionOptionsFlow(OptionsFlow):
                 OPT_NEU_ENTRY, description={"suggested_value": opts[OPT_NEU_ENTRY] or None}
             ): ConfigEntrySelector(ConfigEntrySelectorConfig(integration="telegram_bot")),
             vol.Optional(OPT_NEU_KM, default=opts[OPT_NEU_KM]): _num(1, 500, 1, "km"),
+            vol.Optional(OPT_NEU_ALTER, default=opts[OPT_NEU_ALTER]): _num(0, 99, 1),
             vol.Optional(OPT_USER_AGENT, description={"suggested_value": opts.get(OPT_USER_AGENT) or None}): TextSelector(),
             **{vol.Optional(f"cookies_{site}"): TextSelector(TextSelectorConfig(multiline=True)) for site in COOKIE_SITES},
         })

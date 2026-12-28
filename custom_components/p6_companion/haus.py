@@ -163,6 +163,8 @@ class HausDialog:
 
     async def _on_text(self, event: Event) -> None:
         d = event.data
+        if not self.m._mein_bot(event):  # noqa: SLF001
+            return
         b = self.besuch
         if b is None or not b.wartet or int(d.get("chat_id") or 0) != self.m.chat:
             return

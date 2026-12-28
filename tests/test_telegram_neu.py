@@ -96,6 +96,44 @@ async def test_only_new_within_distance_and_silent(aufbau) -> None:
     assert len(aufbau.calls) == 2
 
 
+async def test_maximum_age(aufbau) -> None:
+    neu = await aufbau.bot()
+    neu.alter = 49
+    for u, alter in (("G1", 49), ("G2", 50), ("G3", None)):
+        aufbau.model(u, 5)
+        sed = aufbau.c.models[u]["profile"]["sedcard"]
+        sed.pop("alter")
+        if alter:
+            sed["alter"] = alter
+        aufbau.c.invalidate(u)
+    await _senden(neu, "G1", "G2", "G3")
+    texte = " ".join(d["message"] for _, d in aufbau.calls)
+    assert "NameG1, 49" in texte and "NameG3" in texte and "NameG2" not in texte
+
+
+async def test_menu_moved_to_another_bot(hass: HomeAssistant, aufbau) -> None:
+    neu = await aufbau.bot("polling")
+    c = aufbau.c
+    c.db.update(telegram_bot_menue="alt", telegram_sitzung=[[5, None]], telegram_markiert=["X"])
+    entry = c.config_entry
+    hass.config_entries.async_update_entry(entry, options={
+        **entry.options, "telegram_config_entry": neu.entry_id, "telegram_chat_id": CHAT})
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    assert c.db["telegram_bot_menue"] == neu.entry_id and not c.db["telegram_sitzung"] and not c.db["telegram_markiert"]
+    aufbau.calls.clear()
+    hass.bus.async_fire("telegram_command", {"command": "/p6", "chat_id": CHAT, "bot": {"config_entry_id": "anderer"}})
+    await hass.async_block_till_done()
+    assert not aufbau.calls
+    hass.bus.async_fire("telegram_command", {"command": "/p6", "chat_id": CHAT, "bot": {"config_entry_id": neu.entry_id}})
+    await hass.async_block_till_done()
+    assert [d["config_entry_id"] for _, d in aufbau.calls] == [neu.entry_id]
+    c.menue.haus.besuch = SimpleNamespace(wartet="name", gewaehlt=[], neu=0)
+    hass.bus.async_fire("telegram_text", {"text": "Falsch", "chat_id": CHAT, "bot": {"config_entry_id": "anderer"}})
+    await hass.async_block_till_done()
+    assert c.menue.haus.besuch.gewaehlt == []
+
+
 async def test_pictures_and_complete_sedcard(aufbau) -> None:
     neu = await aufbau.bot()
     aufbau.model("B1", 5, bilder=13)

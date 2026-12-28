@@ -43,7 +43,8 @@
           "cookies_erobella": "erobella.com: cookies",
           "cookies_eronity": "eroNity: cookies",
           "telegram_neu_config_entry": "Telegram bot for new models",
-          "telegram_neu_umkreis": "Distance for new models"
+          "telegram_neu_umkreis": "Distance for new models",
+          "telegram_neu_alter": "Maximum age for new models"
         },
         "data_description": {
           "refresh_6profis": "6profis profiles are loaded on appearance and once more after this time.",
@@ -63,7 +64,8 @@
           "cookies_erobella": "Only needed if photos are blurred for guests.",
           "cookies_eronity": "Needed: the member search requires a login. Profiles and galleries of commercial members are loaded too (eroNity shows these loads as visits).",
           "telegram_neu_config_entry": "Reports every new model within the distance without a sound, with pictures and sedcard, to all chats of this bot. Buttons only if the bot receives messages (not \"broadcast\"). Empty: no reports.",
-          "telegram_neu_umkreis": "Only for the reports of new models."
+          "telegram_neu_umkreis": "Only for the reports of new models.",
+          "telegram_neu_alter": "Only for the reports of new models. 0: any age. Without an age she is reported."
         },
         "description": "Address for the P6 userscript (keep it secret, it contains the key):\n\n`{skript_adresse}`"
       },
