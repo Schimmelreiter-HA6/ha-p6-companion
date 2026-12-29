@@ -15,8 +15,9 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
 from . import ranking
-from .const import CONF_MAX_KM, DEFAULT_MAX_KM, OPT_NEU_ALTER, OPT_NEU_ENTRY, OPT_NEU_KM, OPT_TG_CHAT, OPT_TG_ENTRY
+from .const import CONF_MAX_KM, DEFAULT_MAX_KM, OPT_NEU_ALTER, OPT_NEU_ENTRY, OPT_NEU_FIGUR, OPT_NEU_KM, OPT_TG_CHAT, OPT_TG_ENTRY
 from .coordinator import bild_info
+from .figur import LEVELS
 from .haus import P as HAUS, HausDialog
 from .render import SITE_NAMES, display_vorlieben, km_text, kontakt_text, tabu_kat, u_html, visible_sedcard
 
@@ -582,6 +583,7 @@ class Neuigkeiten(Menue):
         self.entry_id = opts.get(OPT_NEU_ENTRY) or None
         self.km = float(opts.get(OPT_NEU_KM) or DEFAULT_MAX_KM)
         self.alter = int(opts.get(OPT_NEU_ALTER) or 0)
+        self.figur = opts.get(OPT_NEU_FIGUR) or ""
         self._unsub: Any = None
 
     @property
@@ -665,6 +667,13 @@ class Neuigkeiten(Menue):
         alter = view["sedcard"].get("alter")
         return not self.alter or not isinstance(alter, (int, float)) or alter <= self.alter
 
+    def _figur_passt(self, view: dict[str, Any]) -> bool:
+        """From the set level on (Skinny < Schlank < Normal ...); the level is the computed one of the sedcard."""
+        level = view.get("figur")
+        if self.figur not in LEVELS or level not in LEVELS:
+            return True
+        return LEVELS.index(level) >= LEVELS.index(self.figur)
+
     def _zu_melden(self, uid: str) -> dict[str, Any] | None:
         """View of a model to report; None: gone, not wanted, too far away or known already from another ad."""
         rec = self.c.models.get(uid)
@@ -676,7 +685,8 @@ class Neuigkeiten(Menue):
             if other["uid"] not in self.offen or other is top:
                 return None  # known, or reported under the shown ad
         view = self.c.view(rec)
-        if view.get("ausgeschlossen") or not self._im_umkreis(rec, view) or not self._im_alter(view):
+        if view.get("ausgeschlossen") or not self._im_umkreis(rec, view) or not self._im_alter(view) \
+                or not self._figur_passt(view):
             return None
         return view
 

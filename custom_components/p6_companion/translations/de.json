@@ -44,7 +44,8 @@
           "cookies_eronity": "eroNity: Cookies",
           "telegram_neu_config_entry": "Telegram-Bot für neue Models",
           "telegram_neu_umkreis": "Umkreis für neue Models",
-          "telegram_neu_alter": "Höchstalter für neue Models"
+          "telegram_neu_alter": "Höchstalter für neue Models",
+          "telegram_neu_figur": "Figur neuer Models ab"
         },
         "data_description": {
           "refresh_6profis": "6profis-Profile werden einmal beim Auftauchen und einmal nach dieser Zeit geladen.",
@@ -65,7 +66,8 @@
           "cookies_eronity": "Nötig: die Mitgliedersuche geht nur angemeldet. Profile und Galerien kommerzieller Mitglieder werden ebenfalls geladen (eroNity zeigt diese Abrufe als Besuche an).",
           "telegram_neu_config_entry": "Meldet jedes neue Model im Umkreis ohne Ton, mit Bildern und Sedcard, an alle Chats dieses Bots. Tasten zum Merken nur, wenn der Bot Nachrichten empfängt (nicht „Broadcast“). Leer: keine Meldungen.",
           "telegram_neu_umkreis": "Nur für die Meldungen neuer Models.",
-          "telegram_neu_alter": "Nur für die Meldungen neuer Models. 0: jedes Alter. Ohne Altersangabe wird gemeldet."
+          "telegram_neu_alter": "Nur für die Meldungen neuer Models. 0: jedes Alter. Ohne Altersangabe wird gemeldet.",
+          "telegram_neu_figur": "Nur für die Meldungen neuer Models, z. B. „Normal“: ohne Skinny und Schlank. Leer: jede Figur. Ohne Angaben zur Figur wird gemeldet."
         },
         "description": "Adresse für das P6-Userscript (geheim halten, sie enthält den Schlüssel):\n\n`{skript_adresse}`"
       },

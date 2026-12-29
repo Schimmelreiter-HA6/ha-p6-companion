@@ -126,6 +126,20 @@ async def test_maximum_age(aufbau) -> None:
     assert "NameG1, 49" in texte and "NameG3" in texte and "NameG2" not in texte
 
 
+async def test_figure_from_normal(aufbau) -> None:
+    neu = await aufbau.bot()
+    neu.figur = "Normal"
+    cards = {"I1": {"groesse": 170, "gewicht": 50}, "I2": {"groesse": 170, "gewicht": 58, "figur": "normal"},
+             "I3": {"groesse": 170, "gewicht": 66}, "I4": {"figur": "slank"}, "I5": {}, "I6": {"figur": "mollig"}}
+    for u, card in cards.items():
+        aufbau.model(u, 5)
+        aufbau.c.models[u]["profile"]["sedcard"] = {"alter": 30, **card}
+        aufbau.c.invalidate(u)
+    await _senden(neu, *cards)
+    texte = " ".join(d["message"] for _, d in aufbau.calls)
+    assert [u for u in cards if f"Name{u}" in texte] == ["I3", "I5", "I6"]
+
+
 async def test_menu_moved_to_another_bot(hass: HomeAssistant, aufbau) -> None:
     neu = await aufbau.bot("polling")
     c = aufbau.c

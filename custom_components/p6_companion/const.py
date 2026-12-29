@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "p6_companion"
 NAME = "P6 Companion"
-VERSION = "2.17.1"  # keep in line with manifest.json
+VERSION = "2.18.0"  # keep in line with manifest.json
 
 SUBENTRY_SEARCH = "search"
 
@@ -31,6 +31,7 @@ OPT_TG_CHAT = "telegram_chat_id"  # chat of the menu (0: no menu)
 OPT_NEU_ENTRY = "telegram_neu_config_entry"  # 2.16: Telegram bot that reports new models (empty: none)
 OPT_NEU_KM = "telegram_neu_umkreis"  # up to this distance
 OPT_NEU_ALTER = "telegram_neu_alter"  # 2.17: up to this age (0: any); without an age she is reported
+OPT_NEU_FIGUR = "telegram_neu_figur"  # 2.18: from this level on (empty: any); without a figure she is reported
 OPT_VORLIEBEN = "vorlieben_anzahl"  # number of Vorlieben filters (even, 2..20)  # {level: [bmi_from, bmi_to, konf_from, konf_to]}
 OPT_USER_AGENT = "user_agent"  # of the browser the cookies come from (Cloudflare binds cf_clearance to it)
 COOKIE_SITES = ("kaufmich", "kinky", "6profis", "ladies", "erobella", "eronity")  # sites whose login cookies can be entered
@@ -58,6 +59,7 @@ DEFAULTS = {
     OPT_NEU_ENTRY: "",
     OPT_NEU_KM: 50,
     OPT_NEU_ALTER: 0,
+    OPT_NEU_FIGUR: "",
     OPT_USER_AGENT: "",
 }
 
