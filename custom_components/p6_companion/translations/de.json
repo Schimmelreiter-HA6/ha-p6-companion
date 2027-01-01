@@ -46,7 +46,7 @@
           "telegram_neu_umkreis": "Umkreis für neue Models",
           "telegram_neu_alter": "Höchstalter für neue Models",
           "telegram_neu_figur": "Figur neuer Models ab",
-          "telegram_neu_aufpreis": "Neue Models nicht melden bei Aufpreis für"
+          "telegram_neu_aufpreis": "Neue Models nicht melden bei Aufpreis oder Tabu für"
         },
         "data_description": {
           "refresh_6profis": "6profis-Profile werden einmal beim Auftauchen und einmal nach dieser Zeit geladen.",
@@ -69,7 +69,7 @@
           "telegram_neu_umkreis": "Nur für die Meldungen neuer Models.",
           "telegram_neu_alter": "Nur für die Meldungen neuer Models. 0: jedes Alter. Ohne Altersangabe wird gemeldet.",
           "telegram_neu_figur": "Nur für die Meldungen neuer Models, z. B. „Normal“: ohne Skinny und Schlank. Leer: jede Figur. Ohne Angaben zur Figur wird gemeldet.",
-          "telegram_neu_aufpreis": "Nur für die Meldungen neuer Models: Nimmt sie für eines dieser Angebote einen Aufpreis, wird sie nicht gemeldet. Aufpreise nennt nicht jede Seite; ohne Angabe wird gemeldet."
+          "telegram_neu_aufpreis": "Nur für die Meldungen neuer Models: Nimmt sie für eines dieser Angebote einen Aufpreis oder nennt es als Tabu, wird sie nicht gemeldet. Aufpreise und Tabus nennt nicht jede Seite; ohne Angabe wird gemeldet."
         },
         "description": "Adresse für das P6-Userscript (geheim halten, sie enthält den Schlüssel):\n\n`{skript_adresse}`"
       },

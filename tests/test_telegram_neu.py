@@ -156,6 +156,21 @@ async def test_surcharge(aufbau) -> None:
     assert not neu.offen
 
 
+async def test_taboo(aufbau) -> None:
+    neu = await aufbau.bot()
+    neu.aufpreis = {"Französisch|Französisch ohne"}
+    taboos = {"K1": ["Kaviar", "Oral ohne Schutz"], "K2": ["Kaviar"], "K3": []}  # the texts of kaufmich
+    for u, items in taboos.items():
+        aufbau.model(u, 5)
+        rec = aufbau.c.models[u]
+        rec["site"] = "kaufmich"
+        rec["profile"]["vorlieben"]["Tabus"] = items
+        aufbau.c.invalidate(u)
+    await _senden(neu, *taboos)
+    texte = " ".join(d["message"] for _, d in aufbau.calls)
+    assert [u for u in taboos if f"Name{u}" in texte] == ["K2", "K3"]
+
+
 async def test_menu_moved_to_another_bot(hass: HomeAssistant, aufbau) -> None:
     neu = await aufbau.bot("polling")
     c = aufbau.c

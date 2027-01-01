@@ -46,7 +46,7 @@
           "telegram_neu_umkreis": "Distance for new models",
           "telegram_neu_alter": "Maximum age for new models",
           "telegram_neu_figur": "Figure of new models from",
-          "telegram_neu_aufpreis": "Do not report new models with a surcharge for"
+          "telegram_neu_aufpreis": "Do not report new models with a surcharge or taboo for"
         },
         "data_description": {
           "refresh_6profis": "6profis profiles are loaded on appearance and once more after this time.",
@@ -69,7 +69,7 @@
           "telegram_neu_umkreis": "Only for the reports of new models.",
           "telegram_neu_alter": "Only for the reports of new models. 0: any age. Without an age she is reported.",
           "telegram_neu_figur": "Only for the reports of new models, e.g. \"Normal\": without Skinny and Schlank (slim). Empty: any figure. Without a figure she is reported.",
-          "telegram_neu_aufpreis": "Only for the reports of new models: if she asks a surcharge for one of these offers, she is not reported. Not every site states surcharges; without one she is reported."
+          "telegram_neu_aufpreis": "Only for the reports of new models: if she asks a surcharge for one of these offers or names it as a taboo, she is not reported. Not every site states surcharges and taboos; without them she is reported."
         },
         "description": "Address for the P6 userscript (keep it secret, it contains the key):\n\n`{skript_adresse}`"
       },

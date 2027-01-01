@@ -685,9 +685,12 @@ class Neuigkeiten(Menue):
             return True
         return LEVELS.index(level) >= LEVELS.index(self.figur)
 
-    def _ohne_aufpreis(self, recs: list[dict[str, Any]]) -> bool:
-        """False: one of the ads of her asks a surcharge for a chosen offer (only some sites state surcharges)."""
-        return not any(self.aufpreis & set((rec.get("profile") or {}).get("aufpreise") or {}) for rec in recs)
+    def _angebote_passen(self, recs: list[dict[str, Any]]) -> bool:
+        """False: in one of her ads a chosen offer costs extra or is a taboo (not every site states these)."""
+        if not self.aufpreis:
+            return True
+        views = [self.c.view(rec) for rec in recs]
+        return not any(self.aufpreis & (set(v["aufpreise"]) | set(v["tabu_treffer"])) for v in views)
 
     def _zu_melden(self, uid: str) -> dict[str, Any] | None:
         """View of a model to report; None: gone, not wanted, too far away or known already from another ad."""
@@ -701,7 +704,7 @@ class Neuigkeiten(Menue):
                 return None  # known, or reported under the shown ad
         view = self.c.view(rec)
         if view.get("ausgeschlossen") or not self._im_umkreis(rec, view) or not self._im_alter(view) \
-                or not self._figur_passt(view) or not self._ohne_aufpreis([rec, *others]):
+                or not self._figur_passt(view) or not self._angebote_passen([rec, *others]):
             return None
         return view
 

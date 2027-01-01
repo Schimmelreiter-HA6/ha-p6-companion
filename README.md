@@ -35,7 +35,7 @@ eroNity: Das Profilfoto schickt zusätzlich das Userscript, wenn Du das Profil s
 - Gewichtung (Optionen, Schritt „Gewichtung“): Merkmale, die doppelt oder dreifach zählen (+2/+3, wenn sie das Merkmal hat), und Merkmale mit doppeltem oder dreifachem Abzug (−2/−3, wenn es ihr fehlt). Merkmale sind Angebote aus den Vorlieben oder Werte der Sedcard (z. B. Körperbehaarung) sowie die Figur-Stufe. Die Reihenfolge der Suche bestimmen allein die Punkte; Pflichtkriterien schließen weiterhin aus. Die Karte zeigt gewichtete Treffer (⭐) und Fehlendes (➖).
 - Dashboard-Karte `custom:p6-companion-card` und Icons `p6:…` (werden von der Integration ausgeliefert, keine Ressource nötig)
 - Telegram-Menü (Befehl einstellbar, Standard `/p6`) mit Listen aus `menue.yaml`
-- optional: ein eigener Telegram-Bot meldet jedes neue Model im eingestellten Umkreis und bis zu einem Höchstalter, auf Wunsch erst ab einer Figur und nicht bei Aufpreis für gewählte Angebote, ohne Ton, mit allen Bildern und der ganzen Sedcard (Optionen)
+- optional: ein eigener Telegram-Bot meldet jedes neue Model im eingestellten Umkreis und bis zu einem Höchstalter, auf Wunsch erst ab einer Figur und nicht bei Aufpreis oder Tabu für gewählte Angebote, ohne Ton, mit allen Bildern und der ganzen Sedcard (Optionen)
 - optional: Frage nach einem Hausbesuch (Zone verlassen) mit Eintrag in eine Tagebuch-Tabelle (`.ods`)
 - nicht gelistete Models werden gelöscht, markierte bleiben; wer binnen 14 Tagen zurückkommt, gilt nicht als neu
 - 6profis zeigt je Haus nur einige wechselnde Models: Entfernt wird erst, wer auch auf der Seite des Hauses fehlt
@@ -128,7 +128,7 @@ eroNity: the userscript also sends the profile photo while you look at the profi
 - weighting (options, step "Weighting"): features that count double or triple (+2/+3 if she has the feature) and features with a double or triple penalty (−2/−3 if she lacks it). Features are offers from the preferences or profile values (e.g. body hair) and the body type level. The points alone decide the order of the search; required criteria still exclude. The card shows weighted hits (⭐) and what is missing (➖).
 - dashboard card `custom:p6-companion-card` and icons `p6:…` (served by the integration, no resource needed)
 - Telegram menu (command configurable, default `/p6`) with lists from `menue.yaml`
-- optional: an own Telegram bot reports every new model within a set distance and up to a set age, if wanted only from a figure on and not with a surcharge for chosen offers, without a sound, with all pictures and the whole sedcard (options)
+- optional: an own Telegram bot reports every new model within a set distance and up to a set age, if wanted only from a figure on and not with a surcharge or taboo for chosen offers, without a sound, with all pictures and the whole sedcard (options)
 - optional: question about a visit (zone left) with an entry in a diary spreadsheet (`.ods`)
 - models no longer listed are deleted after a grace period, marked ones are kept
 
