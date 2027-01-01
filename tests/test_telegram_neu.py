@@ -140,6 +140,22 @@ async def test_figure_from_normal(aufbau) -> None:
     assert [u for u in cards if f"Name{u}" in texte] == ["I3", "I5", "I6"]
 
 
+async def test_surcharge(aufbau) -> None:
+    neu = await aufbau.bot()
+    neu.aufpreis = {"Service|Eins", "Service|Drei"}
+    extra = {"J1": {"Service|Eins": "+50 €"}, "J2": {"Service|Zwei": "+50 €"}, "J3": {},
+             "J4": {"Service|Zwei": "+10 €", "Service|Drei": "+20 €"}}
+    for u, prices in extra.items():
+        aufbau.model(u, 5)
+        aufbau.c.models[u]["profile"]["aufpreise"] = prices
+        aufbau.c.invalidate(u)
+    aufbau.model("J5", 5)  # a profile stored without the field
+    await _senden(neu, *extra, "J5")
+    texte = " ".join(d["message"] for _, d in aufbau.calls)
+    assert [u for u in (*extra, "J5") if f"Name{u}" in texte] == ["J2", "J3", "J5"]
+    assert not neu.offen
+
+
 async def test_menu_moved_to_another_bot(hass: HomeAssistant, aufbau) -> None:
     neu = await aufbau.bot("polling")
     c = aufbau.c

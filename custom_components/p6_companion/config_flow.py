@@ -60,6 +60,7 @@ from .const import (
     OPT_GRACE,
     OPT_SCAN_INTERVAL,
     OPT_NEU_ALTER,
+    OPT_NEU_AUFPREIS,
     OPT_NEU_ENTRY,
     OPT_NEU_FIGUR,
     OPT_NEU_KM,
@@ -169,6 +170,7 @@ class P6CompanionOptionsFlow(OptionsFlow):
             data[OPT_NEU_KM] = int(user_input.get(OPT_NEU_KM) or DEFAULT_MAX_KM)
             data[OPT_NEU_ALTER] = int(user_input.get(OPT_NEU_ALTER) or 0)
             data[OPT_NEU_FIGUR] = user_input.get(OPT_NEU_FIGUR) or ""
+            data[OPT_NEU_AUFPREIS] = list(user_input.get(OPT_NEU_AUFPREIS) or [])
             self._data = data
             return await self.async_step_vorlieben()
 
@@ -181,6 +183,11 @@ class P6CompanionOptionsFlow(OptionsFlow):
         field_opts += [SelectOptionDict(value=k, label=v) for k, v in EXTRA_HIDEABLE.items()]
         cats = sorted(set(CATEGORY_ORDER) | set(self._universe()), key=category_rank)
         cat_opts = [SelectOptionDict(value=c, label=_both(repl.category(c), c)) for c in cats]
+
+        offers = dict(coordinator.vorlieben_values()) if coordinator else {}
+        for offer in opts[OPT_NEU_AUFPREIS]:  # keep a choice that is not in the data at the moment
+            offers.setdefault(offer, coordinator.feature_label(offer) if coordinator else offer)
+        offer_opts = [SelectOptionDict(value=v, label=label) for v, label in offers.items()]
 
         schema = vol.Schema({
             vol.Required(OPT_GENDER, default=opts[OPT_GENDER]): SelectSelector(
@@ -217,6 +224,9 @@ class P6CompanionOptionsFlow(OptionsFlow):
             vol.Optional(
                 OPT_NEU_FIGUR, description={"suggested_value": opts[OPT_NEU_FIGUR] or None}
             ): SelectSelector(SelectSelectorConfig(options=LEVELS, mode=SelectSelectorMode.DROPDOWN)),
+            vol.Optional(OPT_NEU_AUFPREIS, default=opts[OPT_NEU_AUFPREIS]): SelectSelector(
+                SelectSelectorConfig(options=offer_opts, multiple=True, mode=SelectSelectorMode.DROPDOWN)
+            ),
             vol.Optional(OPT_USER_AGENT, description={"suggested_value": opts.get(OPT_USER_AGENT) or None}): TextSelector(),
             **{vol.Optional(f"cookies_{site}"): TextSelector(TextSelectorConfig(multiline=True)) for site in COOKIE_SITES},
         })
